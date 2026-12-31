@@ -1,4 +1,4 @@
-services:
+﻿services:
   postgres:
     image: postgres:16-alpine
     container_name: dataforge_postgres
@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "${POSTGRES_PORT}:5432"
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./backend/sql/init_schemas.sql:/docker-entrypoint-initdb.d/init_schemas.sql
@@ -21,7 +21,7 @@ services:
     image: redis:7-alpine
     container_name: dataforge_redis
     ports:
-      - "${REDIS_PORT}:6379"
+      - "127.0.0.1:${REDIS_PORT}:6379"
 
   kafka:
     image: apache/kafka:3.8.1
@@ -62,3 +62,4 @@ services:
 
 volumes:
   pgdata:
+

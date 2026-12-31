@@ -7,3 +7,25 @@ dbt_project/target/
 dbt_project/dbt_packages/
 dbt_project/logs/
 **/logs/
+
+# IDE
+.vscode/
+.idea/
+
+# Frontend
+node_modules/
+dist/
+.next/
+
+# Python
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment
+.env.*
+!.env.example
+
+# Operating system
+.DS_Store
+Thumbs.db

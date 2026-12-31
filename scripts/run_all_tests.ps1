@@ -1,9 +1,9 @@
-param(
+﻿param(
     [switch]$SkipIngest
 )
 
 $ErrorActionPreference = "Stop"
-$root = "C:\Users\Rafeh Akram\dataforge"
+$root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 function Banner([string]$Title) {
