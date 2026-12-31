@@ -1,4 +1,5 @@
-﻿import io
+import subprocess
+import io
 import math
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ from urllib.parse import quote_plus
 import asyncpg
 import pandas as pd
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict
 
 from app.services.ingestion_pipeline import (
@@ -150,3 +152,119 @@ async def ingest_tabular(file: UploadFile = File(...)):
         "rows_quarantined": len(bad_rows),
         "columns": list(df.columns),
     }
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DBT_DIR = REPO_ROOT / "dbt_project"
+VENV_DBT = REPO_ROOT / ".venv" / "Scripts" / "dbt.exe"
+
+
+@app.get("/api/summary")
+async def api_summary():
+    if pool is None:
+        raise HTTPException(status_code=503, detail="Database pool is not initialized")
+
+    queries = {
+        "runs": "SELECT COUNT(*) FROM audit.ingestion_runs",
+        "quarantine": "SELECT COUNT(*) FROM audit.quarantine_records",
+        "raw": "SELECT COUNT(*) FROM raw.tabular_records",
+        "staging": "SELECT COUNT(*) FROM analytics_staging.stg_tabular_records",
+        "marts_fct": "SELECT COUNT(*) FROM analytics_marts.fct_tabular_records",
+    }
+    counts = {}
+    async with pool.acquire() as conn:
+        for key, sql in queries.items():
+            counts[key] = await conn.fetchval(sql)
+        rows = await conn.fetch(
+            """
+            SELECT run_id::text, status, rows_received, rows_accepted, staged_rows, quarantined_rows, total_amount
+            FROM analytics_marts.mart_ingestion_run_summary
+            ORDER BY started_at DESC
+            LIMIT 5
+            """
+        )
+    latest_runs = [dict(r) for r in rows]
+    return {"counts": counts, "latest_runs": latest_runs}
+
+
+@app.post("/api/dbt-build")
+def api_dbt_build():
+    env = os.environ.copy()
+    env["DBT_PROFILES_DIR"] = str(DBT_DIR)
+    env.setdefault("POSTGRES_HOST", "127.0.0.1")
+    proc = subprocess.run(
+        [str(VENV_DBT), "build", "--no-partial-parse"],
+        cwd=str(DBT_DIR),
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    return {"returncode": proc.returncode, "output": (proc.stdout or "") + (proc.stderr or "")}
+
+
+@app.get("/ui", response_class=HTMLResponse)
+def pipeline_console():
+    return """<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>DataForge Console</title>
+  <style>
+    body { font-family: ui-monospace, Consolas, monospace; background: #0b1020; color: #e2e8f0; margin: 24px; }
+    .bar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    button, input[type=file] { background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 8px 12px; border-radius: 6px; cursor: pointer; }
+    button.primary { background: #0284c7; border-color: #0369a1; }
+    pre { background: #020617; border: 1px solid #1e293b; padding: 16px; border-radius: 8px; min-height: 420px; white-space: pre-wrap; line-height: 1.45; }
+    .cards { display: grid; grid-template-columns: repeat(5, minmax(110px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .card { background: #111827; border: 1px solid #1f2937; padding: 12px; border-radius: 8px; }
+    .card .k { font-size: 12px; color: #94a3b8; }
+    .card .v { font-size: 22px; font-weight: 700; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <h2>DataForge Pipeline Console</h2>
+  <div class="cards" id="cards"></div>
+  <div class="bar">
+    <input type="file" id="csvFile" accept=".csv" />
+    <button class="primary" onclick="uploadCsv()">Ingest CSV</button>
+    <button onclick="runDbt()">Run dbt Build</button>
+    <button onclick="refreshStats()">Refresh Counts</button>
+  </div>
+  <pre id="screen">Ready. Upload a CSV or click Run dbt Build.</pre>
+  <script>
+    const screen = document.getElementById("screen");
+    const log = (msg) => { screen.textContent += "\\n" + msg; screen.scrollTop = screen.scrollHeight; };
+
+    async function refreshStats() {
+      const res = await fetch("/api/summary");
+      const data = await res.json();
+      const cards = document.getElementById("cards");
+      const counts = data.counts || {};
+      cards.innerHTML = ["runs","quarantine","raw","staging","marts_fct"].map(k =>
+        `<div class="card"><div class="k">${k}</div><div class="v">${counts[k] ?? 0}</div></div>`
+      ).join("");
+      screen.textContent = JSON.stringify(data.latest_runs, null, 2);
+    }
+
+    async function uploadCsv() {
+      const f = document.getElementById("csvFile").files[0];
+      if (!f) return alert("Pick a CSV file first.");
+      const fd = new FormData();
+      fd.append("file", f);
+      log("=== POST /ingest/tabular ===");
+      const res = await fetch("/ingest/tabular", { method: "POST", body: fd });
+      log(await res.text());
+      await refreshStats();
+    }
+
+    async function runDbt() {
+      log("=== dbt build --no-partial-parse ===");
+      const res = await fetch("/api/dbt-build", { method: "POST" });
+      const data = await res.json();
+      log(data.output);
+      await refreshStats();
+    }
+
+    refreshStats();
+  </script>
+</body>
+</html>"""
