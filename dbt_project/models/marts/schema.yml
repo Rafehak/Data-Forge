@@ -1,0 +1,18 @@
+version: 2
+
+models:
+  - name: fct_tabular_records
+    columns:
+      - name: record_id
+        tests:
+          - not_null
+          - unique
+      - name: run_id
+        tests:
+          - not_null
+  - name: mart_ingestion_run_summary
+    columns:
+      - name: run_id
+        tests:
+          - not_null
+          - unique

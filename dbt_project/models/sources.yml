@@ -1,0 +1,28 @@
+version: 2
+
+sources:
+  - name: dataforge_raw
+    schema: raw
+    tables:
+      - name: tabular_records
+        columns:
+          - name: record_id
+            tests: [not_null, unique]
+          - name: run_id
+            tests: [not_null]
+          - name: record_data
+            tests: [not_null]
+
+  - name: dataforge_audit
+    schema: audit
+    tables:
+      - name: ingestion_runs
+        columns:
+          - name: run_id
+            tests: [not_null, unique]
+      - name: quarantine_records
+        columns:
+          - name: quarantine_id
+            tests: [not_null, unique]
+          - name: failure_reason
+            tests: [not_null]

@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: stg_tabular_records
+    description: "Cleaned staging view over raw.tabular_records joined with audit.ingestion_runs."
+    columns:
+      - name: record_id
+        data_tests:
+          - not_null
+          - unique
+      - name: run_id
+        data_tests:
+          - not_null
+      - name: run_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['running', 'completed', 'partial', 'failed']
